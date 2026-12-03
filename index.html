@@ -80,11 +80,17 @@
         <div><label>Boş KM</label><input id="f-empty" inputmode="decimal" placeholder="0"></div>
         <div><label>Km tutarı (₺/km)</label><input id="f-rate" inputmode="decimal" placeholder="0"></div>
       </div>
+      <label>POS (₺)</label><input id="f-pos" inputmode="decimal" placeholder="0">
+      <h2 style="margin-top:16px">Masraflar (₺)</h2>
       <div class="row">
-        <div><label>POS (₺)</label><input id="f-pos" inputmode="decimal" placeholder="0"></div>
-        <div><label>Masraf (₺)</label><input id="f-exp" inputmode="decimal" placeholder="0"></div>
+        <div><label>🧽 Yıkama</label><input id="f-x1" inputmode="decimal" placeholder="0"></div>
+        <div><label>⛽ Yakıt</label><input id="f-x2" inputmode="decimal" placeholder="0"></div>
       </div>
-      <label>Açıklama</label><input id="f-note" placeholder="Yakıt, yıkama vb.">
+      <div class="row">
+        <div><label>🔧 Tamir ve bakım</label><input id="f-x3" inputmode="decimal" placeholder="0"></div>
+        <div><label>📦 Diğer</label><input id="f-x4" inputmode="decimal" placeholder="0"></div>
+      </div>
+      <label>Açıklama</label><input id="f-note" placeholder="Örn. lastik değişimi">
       <div class="warn" id="f-warn"></div>
     </div>
 
@@ -96,7 +102,7 @@
         <span class="k">Toplam gelir</span><span class="v" id="c-inc">–</span>
         <span class="k">POS</span><span class="v" id="c-pos">–</span>
         <span class="k">Nakit</span><span class="v" id="c-cash">–</span>
-        <span class="k">Masraf</span><span class="v" id="c-exp">–</span>
+        <span class="k">Masraf toplamı</span><span class="v" id="c-exp">–</span>
         <span class="k big">Net</span><span class="v big" id="c-net">–</span>
       </div>
     </div>
@@ -171,13 +177,16 @@ function calc(e){
   const rate=num(e.rate);
   const inc=(dkm==null||rate==null)?null:dkm*rate;
   const cash=inc==null?null:inc-(num(e.pos)||0);
-  const net=cash==null?null:cash-(num(e.expense)||0);
-  return{tkm,dkm,inc,pos:num(e.pos)||0,cash,exp:num(e.expense)||0,net,empty:num(e.emptyKm)||0};
+  // eski kayıtlarda tek "expense" alanı vardı -> Diğer sayılır
+  const xw=num(e.expWash)||0,xf=num(e.expFuel)||0,xr=num(e.expRepair)||0,xo=(num(e.expOther)||0)+(num(e.expense)||0);
+  const exp=xw+xf+xr+xo;
+  const net=cash==null?null:cash-exp;
+  return{tkm,dkm,inc,pos:num(e.pos)||0,cash,exp,xw,xf,xr,xo,net,empty:num(e.emptyKm)||0};
 }
 
 // ---- form ----
 let editingId=null, shift='Gündüz';
-const F={date:'f-date',hours:'f-hours',kmStart:'f-kms',kmEnd:'f-kme',emptyKm:'f-empty',rate:'f-rate',pos:'f-pos',expense:'f-exp',note:'f-note'};
+const F={date:'f-date',hours:'f-hours',kmStart:'f-kms',kmEnd:'f-kme',emptyKm:'f-empty',rate:'f-rate',pos:'f-pos',expWash:'f-x1',expFuel:'f-x2',expRepair:'f-x3',expOther:'f-x4',note:'f-note'};
 function readForm(){const e={shift};for(const k in F)e[k]=$(F[k]).value.trim();return e}
 function setShift(v){shift=v;document.querySelectorAll('#f-shift button').forEach(b=>b.classList.toggle('on',b.dataset.v===v))}
 function lastEntry(){return [...db.entries].sort(sortKey).pop()}
@@ -193,7 +202,7 @@ function resetForm(){
   $('formTitle').textContent='Yeni Vardiya';$('saveBtn').textContent='Kaydet';
   $('delBtn').classList.add('hide');$('cancelBtn').classList.add('hide');update();
 }
-function fillForm(e){editingId=e.id;for(const k in F)$(F[k]).value=e[k]||'';setShift(e.shift);
+function fillForm(e){editingId=e.id;for(const k in F)$(F[k]).value=e[k]||'';if(e.expense&&!e.expOther)$('f-x4').value=e.expense;setShift(e.shift);
   $('formTitle').textContent='Kaydı Düzenle';$('saveBtn').textContent='Değişiklikleri kaydet';
   $('delBtn').classList.remove('hide');$('cancelBtn').classList.remove('hide');update()}
 function setV(id,val,isMoney){const el=$(id);el.textContent=isMoney?tl(val):km(val);el.classList.toggle('neg',val!=null&&val<0)}
@@ -214,7 +223,7 @@ $('saveBtn').onclick=()=>{
   if(!e.date){toast('Tarih gir');return}
   if(num(e.kmStart)==null||num(e.kmEnd)==null){toast('KM başlangıç ve bitiş gerekli');return}
   if(num(e.rate)==null){toast('Km tutarını gir');return}
-  if(editingId){const i=db.entries.findIndex(x=>x.id===editingId);db.entries[i]={...db.entries[i],...e}}
+  if(editingId){const i=db.entries.findIndex(x=>x.id===editingId);db.entries[i]={...db.entries[i],...e};delete db.entries[i].expense}
   else db.entries.push({...e,id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),created:Date.now()});
   if(!db.settings.rate&&e.rate)db.settings.rate=e.rate;
   if(persist()){toast(editingId?'Güncellendi ✓':'Kaydedildi ✓');viewMonth=e.date.slice(0,7);resetForm();show('list')}
@@ -230,13 +239,13 @@ const monthName=m=>AY[+m.slice(5,7)-1]+' '+m.slice(0,4);
 function shiftMonth(d){let[y,m]=viewMonth.split('-').map(Number);m+=d;if(m<1){m=12;y--}if(m>12){m=1;y++}viewMonth=y+'-'+String(m).padStart(2,'0');renderList()}
 $('mPrev').onclick=()=>shiftMonth(-1);$('mNext').onclick=()=>shiftMonth(1);
 function monthEntries(m){return db.entries.filter(e=>e.date.startsWith(m)).sort(sortKey)}
-function totals(list){const t={tkm:0,empty:0,dkm:0,inc:0,pos:0,cash:0,exp:0,net:0};
+function totals(list){const t={tkm:0,empty:0,dkm:0,inc:0,pos:0,cash:0,exp:0,xw:0,xf:0,xr:0,xo:0,net:0};
   list.forEach(e=>{const c=calc(e);for(const k in t)t[k]+=c[k]||0});return t}
 function esc(s){return String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function renderList(){
   $('mLabel').textContent=monthName(viewMonth);
   const list=monthEntries(viewMonth),t=totals(list);
-  const st=[['Toplam KM',km(t.tkm)],['Dolu KM',km(t.dkm)],['Toplam gelir',tl(t.inc)],['POS',tl(t.pos)],['Nakit',tl(t.cash)],['Masraf',tl(t.exp)]];
+  const st=[['Toplam KM',km(t.tkm)],['Dolu KM',km(t.dkm)],['Toplam gelir',tl(t.inc)],['POS',tl(t.pos)],['Nakit',tl(t.cash)],['Masraf',tl(t.exp)],['🧽 Yıkama',tl(t.xw)],['⛽ Yakıt',tl(t.xf)],['🔧 Tamir ve bakım',tl(t.xr)],['📦 Diğer',tl(t.xo)]];
   $('stats').innerHTML=`<div class="stat hl"><div class="k">Net (${list.length} vardiya)</div><div class="v">${tl(t.net)}</div></div>`+st.map(([k,v])=>`<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
   $('list').innerHTML=list.length?[...list].reverse().map(e=>{const c=calc(e);const d=new Date(e.date+'T12:00');
     return `<div class="entry" data-id="${e.id}"><div class="d"><b>${d.toLocaleDateString('tr-TR',{day:'numeric',month:'long',weekday:'short'})}<span class="tag ${e.shift==='Gece'?'gece':''}">${e.shift}</span></b><small>${[km(c.dkm)+' dolu',esc(e.hours),esc(e.note)].filter(Boolean).join(' · ')}</small></div><div class="n ${c.net<0?'neg':''}">${tl(c.net)}<small>gelir ${tl(c.inc)}</small></div></div>`}).join(''):'<div class="empty">Bu ay kayıt yok</div>';
@@ -247,12 +256,12 @@ $('list').addEventListener('click',ev=>{const r=ev.target.closest('.entry');if(!
 function csvFor(list,title){
   const n=v=>v==null?'':String(Math.round(v*100)/100).replace('.',',');
   const q=s=>'"'+String(s||'').replace(/"/g,'""')+'"';
-  const H=['Gün No','Tarih','Vardiya','Saat Aralığı','KM Başlangıç','KM Bitiş','Toplam KM','Boş KM','Dolu KM','Km Tutarı (₺/km)','Toplam Gelir (₺)','POS (₺)','Nakit (₺)','Masraf (₺)','Net (₺)','Açıklama'];
+  const H=['Gün No','Tarih','Vardiya','Saat Aralığı','KM Başlangıç','KM Bitiş','Toplam KM','Boş KM','Dolu KM','Km Tutarı (₺/km)','Toplam Gelir (₺)','POS (₺)','Nakit (₺)','Yıkama (₺)','Yakıt (₺)','Tamir ve Bakım (₺)','Diğer (₺)','Masraf Toplam (₺)','Net (₺)','Açıklama'];
   const rows=[[q('TAKSİ GÜNLÜK HESAP - '+title)],[q('Plaka: '+(db.settings.plate||''))+';'+q(db.settings.name||'')],H.map(q)];
   const days={};let dn=0;
   list.forEach(e=>{if(!(e.date in days))days[e.date]=++dn;const c=calc(e);
-    rows.push([days[e.date],e.date.split('-').reverse().join('.'),q(e.shift),q(e.hours),n(num(e.kmStart)),n(num(e.kmEnd)),n(c.tkm),n(c.empty),n(c.dkm),n(num(e.rate)),n(c.inc),n(c.pos),n(c.cash),n(c.exp),n(c.net),q(e.note)])});
-  const t=totals(list);rows.push([q('TOPLAM'),'','','','','',n(t.tkm),n(t.empty),n(t.dkm),'',n(t.inc),n(t.pos),n(t.cash),n(t.exp),n(t.net),'']);
+    rows.push([days[e.date],e.date.split('-').reverse().join('.'),q(e.shift),q(e.hours),n(num(e.kmStart)),n(num(e.kmEnd)),n(c.tkm),n(c.empty),n(c.dkm),n(num(e.rate)),n(c.inc),n(c.pos),n(c.cash),n(c.xw),n(c.xf),n(c.xr),n(c.xo),n(c.exp),n(c.net),q(e.note)])});
+  const t=totals(list);rows.push([q('TOPLAM'),'','','','','',n(t.tkm),n(t.empty),n(t.dkm),'',n(t.inc),n(t.pos),n(t.cash),n(t.xw),n(t.xf),n(t.xr),n(t.xo),n(t.exp),n(t.net),'']);
   return '﻿sep=;\r\n'+rows.map(r=>r.join(';')).join('\r\n');
 }
 function download(name,text,type){
@@ -264,7 +273,7 @@ const plateSlug=()=>(db.settings.plate||'taksi').replace(/[^\wğüşöçıİĞÜ
 $('exportMonth').onclick=()=>{const l=monthEntries(viewMonth);if(!l.length){toast('Bu ay kayıt yok');return}download(`${plateSlug()}_${viewMonth}.csv`,csvFor(l,monthName(viewMonth)),'text/csv')};
 $('b-all').onclick=()=>{const l=[...db.entries].sort(sortKey);if(!l.length){toast('Kayıt yok');return}download(`${plateSlug()}_tum_kayitlar.csv`,csvFor(l,'Tüm kayıtlar'),'text/csv')};
 $('shareMonth').onclick=()=>{const l=monthEntries(viewMonth),t=totals(l);
-  const txt=`🚕 ${db.settings.plate||'Taksi'} — ${monthName(viewMonth)}\nVardiya: ${l.length}\nToplam KM: ${km(t.tkm)}\nDolu KM: ${km(t.dkm)}\nGelir: ${tl(t.inc)}\nPOS: ${tl(t.pos)}\nNakit: ${tl(t.cash)}\nMasraf: ${tl(t.exp)}\nNET: ${tl(t.net)}`;
+  const txt=`🚕 ${db.settings.plate||'Taksi'} — ${monthName(viewMonth)}\nVardiya: ${l.length}\nToplam KM: ${km(t.tkm)}\nDolu KM: ${km(t.dkm)}\nGelir: ${tl(t.inc)}\nPOS: ${tl(t.pos)}\nNakit: ${tl(t.cash)}\nMasraf: ${tl(t.exp)}\n  · Yıkama: ${tl(t.xw)}\n  · Yakıt: ${tl(t.xf)}\n  · Tamir/bakım: ${tl(t.xr)}\n  · Diğer: ${tl(t.xo)}\nNET: ${tl(t.net)}`;
   if(navigator.share)navigator.share({text:txt}).catch(()=>{});else location.href='https://wa.me/?text='+encodeURIComponent(txt)};
 
 // ---- yedek ----
