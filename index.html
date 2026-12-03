@@ -73,8 +73,17 @@
   .bar .btn{margin-top:8px}
   .calc{width:100%;font-size:19px;border-collapse:collapse}
   .calc td{padding:7px 0;border-bottom:1px solid #eee}.calc td:last-child{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
-  .toast{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%) scale(.9);background:#111;color:#fff;padding:22px 30px;border-radius:20px;font-size:24px;font-weight:800;opacity:0;transition:.2s;pointer-events:none;z-index:9;text-align:center;max-width:85%}
+  .toast{white-space:pre-line;position:fixed;left:50%;top:40%;transform:translate(-50%,-50%) scale(.9);background:#111;color:#fff;padding:22px 30px;border-radius:20px;font-size:24px;font-weight:800;opacity:0;transition:.2s;pointer-events:none;z-index:9;text-align:center;max-width:85%;width:max-content}
   .toast.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+  .fab{position:fixed;left:14px;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));max-width:612px;margin:0 auto;z-index:6;min-height:76px;border:0;border-radius:40px;background:var(--y);color:#111;font-size:27px;font-weight:800;box-shadow:0 6px 18px rgba(0,0,0,.25),0 3px 0 #c99700;display:flex;align-items:center;justify-content:center;gap:12px}
+  .fab .plus{display:inline-flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:50%;background:#111;color:var(--y);font-size:34px;line-height:1}
+  .fab.pulse{animation:pulse 1.4s ease-in-out 4}
+  @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+  .welcome{padding-top:30px;text-align:center}
+  .welcome .wave{font-size:64px}
+  .welcome h2{font-size:30px;margin:10px 0 6px}
+  .welcome p{font-size:21px;color:var(--mut);margin:0 0 20px}
+  .welcome input{text-align:center;font-size:32px;letter-spacing:1px}
   .hide{display:none!important}
 </style>
 </head>
@@ -89,8 +98,6 @@
 <main>
 <!-- ================= ANA SAYFA ================= -->
 <section id="v-home">
-  <button class="btn big" id="newBtn">➕ Yeni vardiya ekle</button>
-  <div style="height:14px"></div>
   <div class="monthbar"><button id="mPrev" aria-label="Önceki ay">‹</button><div id="mLabel"></div><button id="mNext" aria-label="Sonraki ay">›</button></div>
   <div class="hero">
     <div class="k">Bu ay net</div>
@@ -103,6 +110,18 @@
   </div>
   <button class="btn" style="background:#25D366;color:#fff" id="shareMonth">📤 Ay özetini paylaş</button>
   <button class="btn dark" id="exportMonth">📄 Bu ayı Excel olarak gönder</button>
+  <div style="height:100px"></div>
+</section>
+
+<!-- ================= KARŞILAMA (ilk açılış) ================= -->
+<section id="v-welcome" class="hide">
+  <div class="card welcome">
+    <div class="wave">🚕</div>
+    <h2>Hoş geldiniz</h2>
+    <p>Aracınızın plakasını yazın</p>
+    <input id="w-plate" placeholder="06 ABC 123" autocapitalize="characters" enterkeyhint="go">
+    <button class="btn big" id="w-go">Devam ➜</button>
+  </div>
 </section>
 
 <!-- ================= KAYIT FORMU ================= -->
@@ -189,6 +208,7 @@
   </div>
 </section>
 </main>
+<button class="fab hide" id="newBtn"><span class="plus">+</span>Gün ekle</button>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -229,15 +249,16 @@ function totals(list){const t={tkm:0,empty:0,dkm:0,inc:0,pos:0,cash:0,exp:0,xw:0
 // ================= GEZİNME (telefonun geri tuşu da çalışır) =================
 let current='home';
 function show(v,push=true){
-  current=v;['home','form','set'].forEach(x=>$('v-'+x).classList.toggle('hide',x!==v));
-  $('backBtn').classList.toggle('hide',v==='home');$('setBtn').classList.toggle('hide',v!=='home');
+  current=v;['home','form','set','welcome'].forEach(x=>$('v-'+x).classList.toggle('hide',x!==v));
+  $('newBtn').classList.toggle('hide',v!=='home');
+  $('backBtn').classList.toggle('hide',v==='home'||v==='welcome');$('setBtn').classList.toggle('hide',v!=='home');
   $('hPlate').classList.toggle('hide',v!=='home'||!db.settings.plate);
-  $('title').textContent=v==='home'?'🚕 Taksi Hesap':v==='set'?'Ayarlar':(editingId?'Vardiyayı düzenle':'Yeni vardiya');
-  if(push&&v!=='home')history.pushState({v},'');
+  $('title').textContent=v==='home'||v==='welcome'?'🚕 Taksi Hesap':v==='set'?'Ayarlar':(editingId?'Düzenle':'Gün ekle');
+  if(push&&v!=='home'&&v!=='welcome')history.pushState({v},'');
   if(v==='home')renderHome();
   window.scrollTo(0,0);
 }
-window.addEventListener('popstate',()=>{if(current!=='home')show('home',false)});
+window.addEventListener('popstate',()=>{if(current!=='home'&&current!=='welcome')show('home',false)});
 $('backBtn').onclick=()=>history.back();
 $('setBtn').onclick=()=>{applySettings();show('set')};
 function goHome(){if(history.state&&history.state.v)history.back();else show('home',false)}
@@ -308,7 +329,7 @@ function renderHome(){
     return `<div class="day"><div class="day-h"><b>${dayName(d)}</b><span class="net ${dt.net<0?'neg':''}">${tl(dt.net)}</span></div>`+
     es.map(e=>{const c=calc(e);return `<div class="shift"><div class="top"><span class="t">${e.shift==='Gece'?'🌙':'☀️'} ${e.shift}</span><span class="m ${c.net<0?'neg':''}">${tl(c.net)}</span></div><div class="bot"><span class="d">${km(c.dkm)} dolu${c.exp?'<br>Masraf '+tl(c.exp):''}${e.note?'<br>'+esc(e.note):''}</span><button class="edit" data-edit="${e.id}">✏️ Düzenle</button></div></div>`}).join('')+
     `<div class="day-f"><button data-share="${d}">📤 Bu günü paylaş</button></div></div>`}).join('')
-    :'<div class="card empty">Bu ay henüz kayıt yok.<br>Yukarıdaki <b>Yeni vardiya ekle</b> düğmesine basın.</div>';
+    :'<div class="card empty">Bu ay henüz kayıt yok.<br>Gün eklemek için aşağıdaki<br><b>➕ Gün ekle</b> düğmesine basın 👇</div>';
   $('detTbl').innerHTML=[['Vardiya sayısı',list.length],['Toplam yol',km(t.tkm)],['Boş km',km(t.empty)],['Dolu km',km(t.dkm)],['Toplam gelir',tl(t.inc)],['POS (kart)',tl(t.pos)],['Nakit',tl(t.cash)],['Masraflar',tl(t.exp)]]
     .map(([k,v])=>`<tr><td>${k}</td><td>${v}</td></tr>`).join('')+
     [['⛽ Yakıt',t.xf],['🧽 Yıkama',t.xw],['🔧 Tamir, bakım',t.xr],['📦 Diğer',t.xo]].map(([k,v])=>`<tr class="sub"><td>${k}</td><td>${tl(v)}</td></tr>`).join('')+
@@ -365,8 +386,14 @@ $('s-save').onclick=()=>{db.settings={plate:$('s-plate').value.trim().toLocaleUp
 
 let tt;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),1800)}
 
+function finishWelcome(){const v=$('w-plate').value.trim();if(!v){toast('Plakayı yazın');$('w-plate').focus();return}
+  db.settings.plate=v.toLocaleUpperCase('tr-TR');if(!persist())return;applySettings();$('w-plate').blur();show('home',false);
+  $('newBtn').classList.add('pulse');setTimeout(()=>$('newBtn').classList.remove('pulse'),6000);toast('✅ Plaka kaydedildi')}
+$('w-go').onclick=finishWelcome;
+$('w-plate').addEventListener('keydown',e=>{if(e.key==='Enter')finishWelcome()});
+$('s-plate').addEventListener('keydown',e=>{if(e.key==='Enter')$('s-save').click()});
 applySettings();
-if(!db.settings.plate&&!db.entries.length){show('home',false);show('set')}else show('home',false);
+show(!db.settings.plate&&!db.entries.length?'welcome':'home',false);
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 })();
