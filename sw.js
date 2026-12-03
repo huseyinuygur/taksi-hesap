@@ -1,5 +1,5 @@
 // Çevrimdışı çalışma için basit önbellek. Uygulamayı güncellediğinde VERSION'ı artır.
-const VERSION = 'taksi-v2';
+const VERSION = 'taksi-v3';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
